@@ -139,7 +139,7 @@ deepcaller -r ref.fa -b sample.bam -p 4 --sample MySample --downsample -o out.vc
 ---
 
 > [!IMPORTANT]
-> **如果不是对全基因组做变异检测，务必用 `-l/--bed` 提供目标区域。** DeepCaller 使用测序深度进行特征归一化和确定深度阈值。不提供 BED 时，深度按整条染色体平均计算，对于只覆盖部分区域的数据会被严重低估，导致结果不可靠。`-c/--chroms` 不能代替 `--bed`。
+> **如果不是对完整的染色体做变异检测，务必用 `-l/--bed` 提供目标区域。** 
 
 ---
 

@@ -141,7 +141,7 @@ deepcaller -r ref.fa -b sample.bam -p 4 --sample MySample --downsample -o out.vc
 
 
 > [!IMPORTANT]
-> **If you are not calling variants across the whole genome, you must provide the target regions with `-l/--bed`.** DeepCaller uses sequencing depth for feature normalization and read-depth thresholds. Without a BED file, depth is averaged over entire chromosomes, so for region-restricted data it is severely underestimated and the results become unreliable. `-c/--chroms` is not a substitute for `--bed`.
+> **If you are not calling variants across a whole chromosome, you must provide the target regions with `-l/--bed`.** DeepCaller uses sequencing depth for feature normalization and read-depth thresholds. Without a BED file, depth is averaged over entire chromosomes, so for region-restricted data it is severely underestimated and the results become unreliable. `-c/--chroms` is not a substitute for `--bed`.
 
 ---
 ## 📄 Output

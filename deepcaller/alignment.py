@@ -133,17 +133,54 @@ def check_alignments(bam_path, num_threads):
     return bam_path
 
 
-def compute_depth(bam_path, work_dir, num_threads, prefix="genome"):
+REGION_SUFFIX = "_region"
+
+
+def _region_depths_from_bed(regions_path):
+    """
+    Fallback for mosdepth versions whose summary lacks the *_region rows:
+    length-weighted mean of the per-region depths in <prefix>.regions.bed.gz.
+    """
+    if not os.path.exists(regions_path):
+        raise RuntimeError("mosdepth region output was not produced: {}".format(regions_path))
+
+    weighted, lengths = {}, {}
+    with gzip.open(regions_path, "rt") as handle:
+        for line in handle:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 4:
+                continue
+            chrom = fields[0]
+            length = int(fields[2]) - int(fields[1])
+            weighted[chrom] = weighted.get(chrom, 0.0) + float(fields[-1]) * length
+            lengths[chrom] = lengths.get(chrom, 0) + length
+
+    chrom_depth_map = {c: weighted[c] / lengths[c] if lengths[c] else 0.0 for c in lengths}
+    total_length = sum(lengths.values())
+    overall_depth = sum(weighted.values()) / total_length if total_length else 0.0
+    return chrom_depth_map, overall_depth
+
+
+def compute_depth(bam_path, work_dir, num_threads, prefix="genome", bed_path=None):
     """
     Estimate mean coverage with mosdepth.
 
+    Without a BED file the depth of each chromosome is averaged over its whole
+    length. With a BED file mosdepth runs with --by, and the depth of each
+    chromosome is averaged over its target regions only (the '<chrom>_region'
+    rows of the summary): averaging a few kb of targets over a whole chromosome
+    would otherwise give a meaningless value close to 0X.
+
     Returns:
-        chrom_depth_map: {chromosome: (length, mean depth)}
-        genome_mean_depth: mean depth of the 'total' row of the summary
+        chrom_depth_map: {chromosome: mean depth}
+        overall_depth: mean depth over everything measured ('total' row, or
+            'total_region' when a BED file is given); used to decide downsampling
     """
     output_prefix = os.path.join(work_dir, prefix)
-    command = ["mosdepth", "-t", str(min(num_threads, 4)), "-x", "-n",
-               output_prefix, bam_path]
+    command = ["mosdepth", "-t", str(min(num_threads, 4)), "-x", "-n"]
+    if bed_path:
+        command += ["--by", bed_path]
+    command += [output_prefix, bam_path]
     try:
         subprocess.run(command, check=True, capture_output=True, text=True)
     except FileNotFoundError:
@@ -156,31 +193,51 @@ def compute_depth(bam_path, work_dir, num_threads, prefix="genome"):
     if not os.path.exists(summary_path):
         raise RuntimeError("mosdepth summary was not produced: {}".format(summary_path))
 
-    summary = pd.read_csv(summary_path, sep="\t")
+    # Chromosome names such as "1" or "10" must stay strings.
+    summary = pd.read_csv(summary_path, sep="\t", dtype={"chrom": str})
 
-    total_row = summary[summary["chrom"] == "total"]
-    if total_row.empty:
-        raise RuntimeError("No 'total' row in mosdepth summary: {}".format(summary_path))
-    genome_mean_depth = float(total_row["mean"].iloc[0])
+    if bed_path:
+        region_rows = summary[summary["chrom"].str.endswith(REGION_SUFFIX)]
+        if region_rows.empty:
+            chrom_depth_map, overall_depth = _region_depths_from_bed(
+                "{}.regions.bed.gz".format(output_prefix))
+        else:
+            chrom_depth_map = {
+                row.chrom[:-len(REGION_SUFFIX)]: float(row.mean)
+                for row in region_rows.itertuples()
+                if row.chrom != "total" + REGION_SUFFIX
+            }
+            total_row = region_rows[region_rows["chrom"] == "total" + REGION_SUFFIX]
+            if total_row.empty:
+                raise RuntimeError("No 'total_region' row in mosdepth summary: {}".format(
+                    summary_path))
+            overall_depth = float(total_row["mean"].iloc[0])
+    else:
+        whole_rows = summary[~summary["chrom"].str.endswith(REGION_SUFFIX)]
+        total_row = whole_rows[whole_rows["chrom"] == "total"]
+        if total_row.empty:
+            raise RuntimeError("No 'total' row in mosdepth summary: {}".format(summary_path))
+        overall_depth = float(total_row["mean"].iloc[0])
+        chrom_depth_map = {
+            row.chrom: float(row.mean)
+            for row in whole_rows.itertuples()
+            if row.chrom != "total"
+        }
 
-    chrom_depth_map = {
-        row.chrom: (int(row.length), float(row.mean))
-        for row in summary.itertuples()
-        if row.chrom != "total"
-    }
     if not chrom_depth_map:
-        raise RuntimeError("No per-chromosome depth in mosdepth summary: {}".format(
+        raise RuntimeError("No per-chromosome depth in mosdepth output: {}".format(
             summary_path))
 
-    return chrom_depth_map, genome_mean_depth
+    return chrom_depth_map, overall_depth
 
 
-def downsample_genome(bam_path, work_dir, fraction, seed, num_threads):
+def downsample_genome(bam_path, work_dir, fraction, seed, num_threads, bed_path=None):
     """
     Subsample the whole BAM in a single samtools pass.
 
     Sampling genome-wide rather than per chromosome keeps read pairs and the
-    relative coverage between chromosomes consistent.
+    relative coverage between chromosomes consistent. When a BED file is given,
+    the depth is recomputed over its target regions, as in compute_depth.
 
     Returns:
         (path of the downsampled BAM, chromosome depth map recomputed on it)
@@ -206,5 +263,5 @@ def downsample_genome(bam_path, work_dir, fraction, seed, num_threads):
         raise RuntimeError("Indexing failed for {}\nReason: {}".format(output_bam, exc))
 
     chrom_depth_map, _ = compute_depth(output_bam, work_dir, num_threads,
-                                       prefix="downsampled")
+                                       prefix="downsampled", bed_path=bed_path)
     return output_bam, chrom_depth_map

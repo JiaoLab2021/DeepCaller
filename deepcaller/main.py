@@ -89,7 +89,8 @@ def build_parser():
     processing.add_argument("--downsample", action="store_true",
                             help="Downsample the BAM to a target depth "
                                  "(ploidy 4: 50X, ploidy 6: 80X) when the "
-                                 "genome-wide depth exceeds it")
+                                 "mean depth exceeds it (measured over the "
+                                 "BED regions when --bed is given)")
     processing.add_argument("--species", default=None, help=describe_species_options())
     processing.add_argument("-v", "--min_af", type=float, default=0.10,
                             help="Minimum allele fraction of a candidate allele")
@@ -286,11 +287,15 @@ def main():
         sys.exit("\n[ERROR] Alignment preparation failed:\n{}".format(exc))
 
     # ---- Coverage ---------------------------------------------------------- #
+    # With a BED file every depth below is measured over the target regions
+    # only; otherwise over whole chromosomes.
+    depth_scope = "target-region" if args.bed is not None else "mean"
     try:
         console.banner("Coverage estimation")
-        chrom_depth_map, genome_mean_depth = compute_depth(
-            args.bam, work_dir, num_threads, prefix="genome")
-        console.info("Genome-wide mean depth: {:.1f}X".format(genome_mean_depth))
+        if args.bed is not None:
+            console.info("Depth measured over the target regions of {}".format(args.bed))
+        chrom_depth_map, overall_depth = compute_depth(
+            args.bam, work_dir, num_threads, prefix="genome", bed_path=args.bed)
         args.bam_in_use = args.bam
         console.ok("Coverage estimation complete")
     except Exception as exc:
@@ -301,17 +306,20 @@ def main():
         try:
             console.banner("Downsampling")
             target_depth = DOWNSAMPLE_TARGET_DEPTH[args.ploidy]
-            if genome_mean_depth > target_depth:
-                fraction = target_depth / genome_mean_depth
-                console.info("Genome-wide depth {:.1f}X exceeds the {}X target, "
+            scope_label = "Target-region" if args.bed is not None else "Genome-wide"
+            if overall_depth > target_depth:
+                fraction = target_depth / overall_depth
+                console.info("{} depth {:.1f}X exceeds the {}X target, "
                              "sampling {:.2%} of the reads".format(
-                                 genome_mean_depth, target_depth, fraction))
+                                 scope_label, overall_depth, target_depth, fraction))
                 args.bam_in_use, chrom_depth_map = downsample_genome(
-                    args.bam, work_dir, fraction, args.seed, num_threads)
+                    args.bam, work_dir, fraction, args.seed, num_threads,
+                    bed_path=args.bed)
                 console.info("Downsampled alignments: {}".format(args.bam_in_use))
             else:
-                console.info("Genome-wide depth {:.1f}X is at or below the {}X target, "
-                             "downsampling skipped".format(genome_mean_depth, target_depth))
+                console.info("{} depth {:.1f}X is at or below the {}X target, "
+                             "downsampling skipped".format(
+                                 scope_label, overall_depth, target_depth))
             console.ok("Downsampling complete")
         except Exception as exc:
             sys.exit("\n[ERROR] Downsampling failed:\n{}".format(exc))
@@ -322,14 +330,22 @@ def main():
         sys.exit("[ERROR] No coverage information for chromosome(s): {}".format(
             sorted(missing)))
 
+    # The encoder divides by the chromosome depth, so a chromosome (or its
+    # target regions) without any coverage cannot be encoded.
+    uncovered = [c for c in chrom_list if chrom_depth_map[c] <= 0]
+    for chrom in uncovered:
+        console.warn("{} has no read coverage{}, skipped".format(
+            chrom, " in its target regions" if args.bed is not None else ""))
+    genotype_list = [c for c in chrom_list if chrom_depth_map[c] > 0]
+
     # ---- Encoding and genotyping ------------------------------------------- #
     console.banner("Variant encoding and genotyping")
 
-    for index, chrom in enumerate(chrom_list, start=1):
-        chrom_length, chrom_depth = chrom_depth_map[chrom]
-        console.rule("{chrom} [{i}/{n}] | {size} | mean depth {depth:.1f}X".format(
-            chrom=chrom, i=index, n=len(chrom_list),
-            size=console.bases(chrom_length), depth=chrom_depth))
+    for index, chrom in enumerate(genotype_list, start=1):
+        chrom_depth = chrom_depth_map[chrom]
+        console.rule("{chrom} [{i}/{n}] | {scope} depth {depth:.1f}X".format(
+            chrom=chrom, i=index, n=len(genotype_list),
+            scope=depth_scope, depth=chrom_depth))
         try:
             run_genotyper(args, chrom, chrom_depth, weights_path, num_threads, work_dir)
         except subprocess.CalledProcessError as exc:

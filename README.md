@@ -1,7 +1,7 @@
 # DeepCaller
 
 <p align="left"> 
-  <img src="https://img.shields.io/badge/version-1.0.0-blue" alt="Version"> 
+  <img src="https://img.shields.io/badge/version-1.0.2-blue" alt="Version"> 
   <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
   <img src="https://img.shields.io/badge/python-3.9-blue" alt="Python">
   <img src="https://img.shields.io/badge/platform-linux-lightgrey" alt="Platform">
@@ -68,17 +68,21 @@ deepcaller --version
 
 ## 🚀 Quick Start
 
-A small demo dataset (chromosome 10, 1 Mb region; tetraploid potato C88) is provided in the `demo/` directory.
+A small demo dataset (a 10 kb target region, chr10:290,001–300,000, of tetraploid potato C88) is provided in the `demo/` directory.
 
 ```bash
 cd demo
 
 deepcaller \
-    -r DM8.1_chr10_100000_1100000.fa \
-    -b C88_20x_chr10_100000_1100000.bam \
+    -r DM81_chr10_1_300000.fa \
+    -b C88_chr10_290000_300000.bam \
+    -l chr10_290000_300000.bed \
     -p 4 \
     -o demo_output.vcf
 ```
+
+> [!IMPORTANT]
+> **If you are not calling variants across the whole genome, you must provide the target regions with `-l/--bed`.** DeepCaller uses sequencing depth for feature normalization and read-depth thresholds. Without a BED file, depth is averaged over entire chromosomes, so for region-restricted data it is severely underestimated and the results become unreliable. `-c/--chroms` is not a substitute for `--bed`.
 
 ---
 

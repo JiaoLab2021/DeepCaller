@@ -1,7 +1,7 @@
 # DeepCaller
 
 <p align="left"> 
-  <img src="https://img.shields.io/badge/版本-1.0.1-blue" alt="版本">
+  <img src="https://img.shields.io/badge/版本-1.0.2-blue" alt="版本">
   <img src="https://img.shields.io/badge/许可证-MIT-green" alt="许可证">
   <img src="https://img.shields.io/badge/python-3.9-blue" alt="Python">
   <img src="https://img.shields.io/badge/平台-linux-lightgrey" alt="平台">
@@ -67,18 +67,20 @@ deepcaller --version
 
 ## 🚀 快速开始
 
-`demo/` 目录中提供了一个小型演示数据集（第 10 号染色体 1 Mb 区域；四倍体马铃薯 C88）。
+## 🚀 快速开始
+
+`demo/` 目录中提供了一个小型演示数据集（四倍体马铃薯 C88，第 10 号染色体上 10 kb 的目标区域 chr10:290,001–300,000）。
 
 ```bash
 cd demo
 
 deepcaller \
-    -r DM8.1_chr10_100000_1100000.fa \
-    -b C88_20x_chr10_100000_1100000.bam \
+    -r DM81_chr10_1_300000.fa \
+    -b C88_chr10_290000_300000.bam \
+    -l chr10_290000_300000.bed \
     -p 4 \
     -o demo_output.vcf
 ```
-
 ---
 
 ```bash
@@ -100,7 +102,7 @@ deepcaller -r <REF> -b <BAM> -p <PLOIDY> [options]
 |------|--------|------|
 | `-o`, `--out` | `output.vcf` | 输出 VCF 文件（bgzip 压缩并建立 tabix 索引） |
 | `-c`, `--chroms` | 全部 | 指定处理的染色体 |
-| `-l`, `--bed` | — | BED 文件，将变异检测限定于目标区域；设置后忽略 `--chroms` |
+| `-l`, `--bed` | — | 目标区域的 BED 文件；**只要不是全基因组分析就必须提供**。设置后忽略 `--chroms` |
 | `--sample` | `SAMPLE` | 写入 VCF `#CHROM` 表头行的样本名/ID |
 | `--work_dir` | 自动 | 临时目录；默认在工作目录下新建唯一目录，成功后自动删除 |
 | `--keep_tmp` | 关闭 | 保留临时目录以便调试 |
@@ -111,7 +113,7 @@ deepcaller -r <REF> -b <BAM> -p <PLOIDY> [options]
 |------|--------|------|
 | `--species` | 随倍性而定 | 物种模型（参见[支持物种](#支持物种)）；`-p 4` 默认 `C88_Potato`，`-p 6` 默认 `SyntheticPotato_Potato` |
 | `-t`, `--cpus` | `24` | CPU 线程数；`-1` 表示使用全部可用线程 |
-| `--downsample` | 关闭 | 当全基因组深度超过目标深度（四倍体 50×，六倍体 80×）时，将 BAM 下采样至目标深度 |
+| `--downsample` | 关闭 | 当深度超过目标深度（四倍体 50×，六倍体 80×）时，将 BAM 下采样至目标深度；提供 `--bed` 时按目标区域计算深度，否则按全基因组计算 |
 | `--seed` | `42` | 用于 `samtools view -s` 下采样的随机种子 |
 | `-v`, `--min_af` | `0.1` | 候选等位基因的最小替代等位基因频率 |
 | `-d`, `--rd_floor` | `8` | 候选位点的最小测序深度 |
@@ -128,12 +130,16 @@ deepcaller -r ref.fa -b sample.bam -p 4 -o out.vcf -t 24
 # 六倍体甘薯模型，指定染色体
 deepcaller -r ref.fa -b sample.bam -p 6 --species Tanzania_Sweetpotato -c chr1 chr2 chr3 -o out.vcf
 
-# 苜蓿，仅分析目标区域（BED 文件）
+# 仅分析目标区域：只要不是全基因组，务必提供 BED 文件
 deepcaller -r ref.fa -b sample.bam -p 4 --species Bolivia_Alfalfa -l targets.bed -o out.vcf
 
 # 自定义样本名；对高深度数据先下采样再检测变异
 deepcaller -r ref.fa -b sample.bam -p 4 --sample MySample --downsample -o out.vcf
 ```
+---
+
+> [!IMPORTANT]
+> **如果不是对全基因组做变异检测，务必用 `-l/--bed` 提供目标区域。** DeepCaller 使用测序深度进行特征归一化和确定深度阈值。不提供 BED 时，深度按整条染色体平均计算，对于只覆盖部分区域的数据会被严重低估，导致结果不可靠。`-c/--chroms` 不能代替 `--bed`。
 
 ---
 

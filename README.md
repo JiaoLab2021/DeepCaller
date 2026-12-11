@@ -80,6 +80,7 @@ deepcaller \
     -p 4 \
     -o demo_output.vcf
 ```
+---
 
 ## 📖 Usage
 
@@ -101,7 +102,7 @@ deepcaller -r <REF> -b <BAM> -p <PLOIDY> [options]
 |----------|---------|-------------|
 | `-o`, `--out` | `output.vcf` | Output VCF file (bgzip-compressed and tabix-indexed) |
 | `-c`, `--chroms` | all | Chromosomes to process |
-| `-l`, `--bed` | — | BED file restricting calling to target regions; if provided, `--chroms` is ignored |
+| `-l`, `--bed` | — | BED file of target regions; **required whenever the analysis is not genome-wide**. If provided, `--chroms` is ignored |
 | `--sample` | `SAMPLE` | Sample name written to the VCF `#CHROM` header line |
 | `--work_dir` | auto | Temporary directory; a unique directory is created under the working directory and removed on success |
 | `--keep_tmp` | off | Keep the temporary directory for debugging |
@@ -112,7 +113,7 @@ deepcaller -r <REF> -b <BAM> -p <PLOIDY> [options]
 |----------|---------|-------------|
 | `--species` | ploidy-dependent | Species model (see [Supported Species](#supported-species)); default is `C88_Potato` for `-p 4` and `SyntheticPotato_Potato` for `-p 6` |
 | `-t`, `--cpus` | `24` | CPU threads; use `-1` for all available |
-| `--downsample` | off | Downsample the BAM to a target depth (50× for `-p 4`, 80× for `-p 6`) when the genome-wide depth exceeds it |
+| `--downsample` | off | Downsample the BAM to a target depth (50× for `-p 4`, 80× for `-p 6`) when the depth exceeds it; depth is measured over the target regions if `--bed` is given, otherwise genome-wide |
 | `--seed` | `42` | Random seed used by `samtools view -s` for downsampling |
 | `-v`, `--min_af` | `0.1` | Minimum alternate-allele fraction of a candidate allele |
 | `-d`, `--rd_floor` | `8` | Minimum read depth of a candidate locus |
@@ -129,7 +130,7 @@ deepcaller -r ref.fa -b sample.bam -p 4 -o out.vcf -t 24
 # Hexaploid sweetpotato model, specific chromosomes
 deepcaller -r ref.fa -b sample.bam -p 6 --species Tanzania_Sweetpotato -c chr1 chr2 chr3 -o out.vcf
 
-# Alfalfa, target regions only (BED file)
+# Target regions only: ALWAYS pass a BED file if you are not calling the whole genome
 deepcaller -r ref.fa -b sample.bam -p 4 --species Bolivia_Alfalfa -l targets.bed -o out.vcf
 
 # Custom sample name; downsample high-depth data before calling
